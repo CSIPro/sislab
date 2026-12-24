@@ -68,20 +68,24 @@ export function legacyExercises(legacy: LegacyExercises): SeedExercise[] {
 }
 
 function legacyReagent(reagent: LegacyReagent): QuantityItem {
-	const alternatives = reagent.alternatives?.map((alternative) =>
-		legacyText(alternative.reagent),
-	);
-	const name = legacyText(reagent.reagent);
 	const quantified = reagent.quantity !== undefined && Boolean(reagent.unit);
 	return {
-		// The new model has no alternatives, so they stay readable in the name.
-		name: alternatives?.length
-			? `${name} (alternativas: ${alternatives.join(", ")})`
-			: name,
+		name: legacyReagentName(reagent),
 		amount: quantified ? (reagent.quantity ?? null) : null,
 		unit: quantified ? (reagent.unit ?? null) : null,
 		basis: "team",
 	};
+}
+
+/** The new model has no alternatives, so they stay readable in the name. */
+export function legacyReagentName({
+	reagent,
+	alternatives,
+}: Pick<LegacyReagent, "reagent" | "alternatives">): string {
+	const name = legacyText(reagent);
+	return alternatives?.length
+		? `${name} (alternativas: ${alternatives.map((item) => legacyText(item.reagent)).join(", ")})`
+		: name;
 }
 
 /**
