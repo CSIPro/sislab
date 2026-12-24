@@ -14,6 +14,8 @@ Status: agreed model. The first application slice is professor group registratio
 | `lab_exercises` | Number, name, reagent/equipment/waste requirements as structured JSON, active state | Admin-managed, initially seeded from the legacy data in `docs/legacy-data` with `pnpm db:seed`. Exercises are available to every group; exercise number is a label, not a unique key. |
 | `preparation_requests` | Group, submitting professor, exercise, session date, lab and time snapshot, material and quantity snapshot, professor note, late decision, void reason and actor | One non-voided request per group and date. Exercise edits do not silently rewrite submitted requests. |
 | `settings` | Minimum notice in calendar days | One global admin-managed value, initially 7. Dates use `America/Hermosillo`. |
+| `legacy_requests` | Mongo request ID, period code, session date and times, names of the lab, professor, career and subject, legacy exercise ID, note, changes to the materials | Copied from the previous SISLAB by `pnpm db:import-legacy` and read only in Reportes. It references only `legacy_exercises`. See ADR 0010. |
+| `legacy_exercises` | Mongo exercise ID, number, name, materials | The previous catalog as it was at the last import. Separate from `lab_exercises`, which admins edit. |
 
 The authentication implementation may need session tables. It must not use Clerk IDs as domain keys. The first admin is provisioned on the server without a default password; password recovery is admin-assisted until email delivery exists.
 

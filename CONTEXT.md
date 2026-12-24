@@ -51,6 +51,9 @@ The printable daily document laboratory staff use to track preparation requests 
 An admin's view of the preparation requests in one or more academic periods, with totals and exports. It reads request history and changes nothing.
 _Avoid_: Statistics, analytics
 
+**Legacy request**:
+A preparation request made in the previous SISLAB and copied here for reference. It has no status. Its materials are those of its lab exercise in the previous system's catalog, plus the professor's changes, because that system did not save a copy of the materials with the request. Admins read legacy requests in their own section of Reportes, "SISLAB anterior". They never count toward a report's totals or a ticket.
+
 **Lab staff**:
 People who use preparation requests and daily tickets to prepare laboratory exercises. The interface labels the role **Personal de laboratorio**. Code and the `user_roles` table use `staff`.
 

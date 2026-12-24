@@ -49,6 +49,14 @@ export type RequestMaterials = {
 	addedWaste: WasteItem[];
 };
 
+/** What a legacy request changed about its lab exercise, as readable lines such as "NaOH: 10 g". */
+export type LegacyRequestChanges = {
+	omittedReagents: string[];
+	addedReagents: string[];
+	addedEquipment: string[];
+	addedWaste: string[];
+};
+
 export const role = pgEnum("user_role", ["professor", "staff", "admin"]);
 export const requestStatus = pgEnum("request_status", [
 	"open",
@@ -286,6 +294,40 @@ export const preparationRequests = pgTable(
 			`,
 		),
 	],
+);
+
+// Lab exercises and requests from the previous SISLAB, copied by scripts/import-legacy-requests.ts. See ADR 0010.
+export const legacyExercises = pgTable("legacy_exercises", {
+	// The Mongo ID, as in legacy_requests.
+	id: text().primaryKey(),
+	number: text().notNull(),
+	name: text().notNull(),
+	materials: jsonb().$type<ExerciseMaterials>().notNull(),
+});
+
+export const legacyRequests = pgTable(
+	"legacy_requests",
+	{
+		// The request's Mongo ID, so that importing again updates the same row.
+		id: text().primaryKey(),
+		periodCode: text("period_code").notNull(),
+		sessionDate: date("session_date").notNull(),
+		startTime: time("start_time").notNull(),
+		endTime: time("end_time").notNull(),
+		labName: text("lab_name").notNull(),
+		professorName: text("professor_name").notNull(),
+		careerName: text("career_name").notNull(),
+		subjectName: text("subject_name").notNull(),
+		students: integer().notNull(),
+		teams: integer().notNull(),
+		exerciseId: text("exercise_id")
+			.notNull()
+			.references(() => legacyExercises.id),
+		note: text(),
+		changes: jsonb().$type<LegacyRequestChanges>().notNull(),
+		submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull(),
+	},
+	(table) => [index("legacy_requests_period_code_idx").on(table.periodCode)],
 );
 
 export const settings = pgTable(

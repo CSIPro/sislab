@@ -1,25 +1,51 @@
 import {
+	buildLegacyWorkbook,
+	type LegacyWorkbookRow,
+	legacyWorkbookFileName,
+} from "./legacy-workbook.ts";
+import {
 	buildReportWorkbook,
 	type ReportWorkbookRow,
 	reportWorkbookFileName,
+	type WorkbookSheet,
 } from "./report-workbook.ts";
 
 const XLSX_TYPE =
 	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-/**
- * Builds the report workbook in the browser and saves it as a file. ExcelJS
- * loads on the first call, so the report page does not carry it.
- */
-export async function downloadReportWorkbook(
+export function downloadReportWorkbook(
 	periodCodes: string[],
 	rows: ReportWorkbookRow[],
+): Promise<void> {
+	return downloadWorkbook(
+		buildReportWorkbook(periodCodes, rows),
+		reportWorkbookFileName(periodCodes),
+	);
+}
+
+export function downloadLegacyWorkbook(
+	periodCodes: string[],
+	rows: LegacyWorkbookRow[],
+): Promise<void> {
+	return downloadWorkbook(
+		buildLegacyWorkbook(periodCodes, rows),
+		legacyWorkbookFileName(periodCodes),
+	);
+}
+
+/**
+ * Builds a workbook in the browser and saves it as a file. ExcelJS loads on
+ * the first call, so the report page does not carry it.
+ */
+async function downloadWorkbook(
+	sheets: WorkbookSheet[],
+	fileName: string,
 ): Promise<void> {
 	// ExcelJS is a CommonJS package, so its API arrives as the default export.
 	const { default: ExcelJS } = await import("exceljs");
 	const workbook = new ExcelJS.Workbook();
 	workbook.creator = "SISLAB";
-	for (const sheet of buildReportWorkbook(periodCodes, rows)) {
+	for (const sheet of sheets) {
 		const worksheet = workbook.addWorksheet(sheet.name, {
 			views: [{ state: "frozen", ySplit: 1 }],
 		});
@@ -34,10 +60,7 @@ export async function downloadReportWorkbook(
 		});
 	}
 	const buffer = await workbook.xlsx.writeBuffer();
-	saveFile(
-		new Blob([buffer], { type: XLSX_TYPE }),
-		reportWorkbookFileName(periodCodes),
-	);
+	saveFile(new Blob([buffer], { type: XLSX_TYPE }), fileName);
 }
 
 /** Hands a blob to the browser's download. */

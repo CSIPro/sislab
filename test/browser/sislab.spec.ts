@@ -615,6 +615,57 @@ test('admin opens Reportes on the current period, sees its requests, downloads t
 	}
 })
 
+test('admin reads the legacy requests in their own section of Reportes and downloads them', async ({ page }) => {
+	const [code] = await unusedPeriodCodes(1)
+	if (!code) throw new Error('No unused academic-period code is available.')
+	const exerciseId = `browser-${suffix}`
+	const exerciseName = `Legacy Exercise ${suffix}`
+	const reagents = ['Hexano', 'Etanol'].map((name) => ({ name, amount: 50, unit: 'mL', basis: 'team' }))
+	await pool.query('INSERT INTO legacy_exercises (id, number, name, materials) VALUES ($1, $2, $3, $4)', [
+		exerciseId, '1', exerciseName, { reagents, equipment: [], waste: [] },
+	])
+	// The oldest of 51 requests lands alone on the second page.
+	await pool.query(
+		`INSERT INTO legacy_requests
+			(id, period_code, session_date, start_time, end_time, lab_name, professor_name, career_name, subject_name, students, teams, exercise_id, note, changes, submitted_at)
+		SELECT $1 || '-' || day, $2, DATE '2024-08-20' + day, '08:00', '10:00', $3, CASE day WHEN 0 THEN 'Ana López' ELSE 'Luis Soto' END, $4, $5, 20, 5, $1, 'Solo proyector', $6, NOW()
+		FROM generate_series(0, 50) AS day`,
+		[exerciseId, code, labName, careerName, subjectName, { omittedReagents: ['Hexano'], addedReagents: ['NaOH: 10 g'], addedEquipment: [], addedWaste: [] }],
+	)
+	try {
+		await signIn(page, admin.email)
+		await page.goto(`${base}/app/admin/reports`)
+		await page.waitForLoadState('networkidle')
+		await page.getByRole('tab', { name: 'SISLAB anterior' }).click()
+		await expect(page).toHaveURL(/tab=legacy/)
+		await page.goto(`${base}/app/admin/reports?tab=legacy&periods=${encodeURIComponent(JSON.stringify([code]))}`)
+		await page.waitForLoadState('networkidle')
+		const rows = page.getByRole('row').filter({ hasText: exerciseName })
+		await expect(rows).toHaveCount(50)
+		await expect(page.getByText('Página 1 de 2')).toBeVisible()
+		await page.getByRole('button', { name: 'Siguiente' }).click()
+		await expect(page.getByText('Página 2 de 2')).toBeVisible()
+		await expect(rows).toHaveCount(1)
+		await expect(rows).toContainText('Ana López')
+		const downloadPromise = page.waitForEvent('download')
+		await page.getByRole('button', { name: 'Descargar Excel (XLSX)' }).click()
+		expect((await downloadPromise).suggestedFilename()).toBe(`sislab-anterior-${code}.xlsx`)
+		await rows.click()
+		const details = page.getByRole('dialog', { name: exerciseName })
+		await expect(details).toContainText('Solo proyector')
+		await expect(details).toContainText('Etanol: 50 mL')
+		await expect(details.getByText('Hexano')).toHaveCount(1)
+		await expect(details).toContainText('NaOH: 10 g')
+		await page.keyboard.press('Escape')
+		await page.getByRole('tab', { name: 'Solicitudes' }).click()
+		await expect(page).not.toHaveURL(/tab=legacy/)
+		await expect(page.getByLabel('Estado')).toBeVisible()
+	} finally {
+		await pool.query('DELETE FROM legacy_requests WHERE exercise_id = $1', [exerciseId])
+		await pool.query('DELETE FROM legacy_exercises WHERE id = $1', [exerciseId])
+	}
+})
+
 test('professor filters Mis grupos by academic period and the choice stays in the address', async ({ page, browser }) => {
 	test.setTimeout(90_000)
 	const today = sislabToday()

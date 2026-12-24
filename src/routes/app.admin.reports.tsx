@@ -1,7 +1,8 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Archive, Download, LoaderCircle } from "lucide-react";
-import { useRef, useState } from "react";
+import { startTransition, useOptimistic, useRef, useState } from "react";
 import { toast } from "sonner";
+import { LegacyReportSection } from "../components/legacy-report.tsx";
 import { ActionNotice, Notice } from "../components/notice.tsx";
 import { EmptyState, Footnote, Page, PageHeader } from "../components/page.tsx";
 import { RequestDetails, StatusChip } from "../components/request-parts.tsx";
@@ -31,6 +32,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "../components/ui/table.tsx";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "../components/ui/tabs.tsx";
 import { useActionFailure } from "../hooks/use-action-failure.ts";
 import {
 	academicPeriodStatus,
@@ -54,6 +61,7 @@ import { planTicketArchive } from "../lib/ticket-archive.ts";
 import { userFacingError } from "../lib/user-facing-error.ts";
 import { listAcademicPeriodsFn } from "../server/academic-period-functions.ts";
 import { getCurrentSessionFn } from "../server/auth-functions.ts";
+import { getLegacyReportFn } from "../server/legacy-request-functions.ts";
 import { getPreparationRequestReportFn } from "../server/preparation-request-functions.ts";
 import type {
 	PreparationRequestReport,
@@ -84,6 +92,8 @@ const statusOptions = statusKeys.map((key) => ({
 }));
 
 type Search = {
+	/** The open section. Without it, the page shows this system's requests. */
+	tab?: "legacy";
 	periods?: string[];
 	status?: PreparationRequestStatusKey[];
 	page?: number;
@@ -100,16 +110,24 @@ export const Route = createFileRoute("/app/admin/reports")({
 		);
 		const page = Number(search.page);
 		return {
+			...(search.tab === "legacy" && { tab: "legacy" as const }),
 			...(periods.length > 0 && { periods: [...new Set(periods)] }),
 			...(status.length > 0 && { status: [...new Set(status)] }),
 			...(Number.isInteger(page) && page > 1 && { page }),
 		};
 	},
-	loaderDeps: ({ search }) => ({ periods: search.periods }),
+	loaderDeps: ({ search }) => ({ tab: search.tab, periods: search.periods }),
 	loader: async ({ deps }) => {
 		const user = await getCurrentSessionFn();
 		if (!user) throw redirect({ to: "/sign-in" });
 		if (!user.roles.includes("admin")) throw redirect({ to: "/app/dashboard" });
+		if (deps.tab === "legacy")
+			return {
+				tab: "legacy" as const,
+				legacy: await getLegacyReportFn({
+					data: { periods: deps.periods ?? [] },
+				}),
+			};
 		const { periods } = await listAcademicPeriodsFn();
 		const today = sislabToday();
 		const known = new Set(periods.map(({ code }) => code));
@@ -120,6 +138,7 @@ export const Route = createFileRoute("/app/admin/reports")({
 			.slice()
 			.sort(compareAcademicPeriodCodes);
 		return {
+			tab: "requests" as const,
 			// Newest first, for the picker.
 			periodOptions: [...periods].reverse().map((period) => ({
 				value: period.code,
@@ -161,8 +180,89 @@ function ticketProgress(current: number, total: number) {
 	return `Generando ticket ${Math.max(current, 1)} de ${total}…`;
 }
 
+type RequestReportData = {
+	periodOptions: Array<{ value: string; label: string }>;
+	selected: string[];
+	report: PreparationRequestReport;
+};
+
+const sectionTab =
+	"h-12 flex-none gap-2.5 px-[18px] text-base text-muted-foreground after:bg-primary data-active:font-bold group-data-[orientation=horizontal]/tabs:after:-bottom-px group-data-[orientation=horizontal]/tabs:after:h-[3px] max-md:px-3";
+
 function ReportsPage() {
-	const { periodOptions, selected, report } = Route.useLoaderData();
+	const data = Route.useLoaderData();
+	const search = Route.useSearch();
+	const navigate = Route.useNavigate();
+	// The address changes only after the section's requests load, so the tab moves first.
+	const [tab, setTab] = useOptimistic<"legacy" | "requests">(
+		search.tab ?? "requests",
+	);
+
+	function showTab(next: string) {
+		const legacy = next === "legacy";
+		startTransition(async () => {
+			setTab(legacy ? "legacy" : "requests");
+			// Each section has its own periods, so the filters start over.
+			await navigate({ search: legacy ? { tab: "legacy" } : {} });
+		});
+	}
+
+	return (
+		<Page size="compact">
+			<PageHeader
+				description="Solicitudes de preparación por período académico."
+				title="Reportes"
+			/>
+			<Tabs className="gap-6" onValueChange={showTab} value={tab}>
+				<TabsList
+					aria-label="Secciones de reportes"
+					className="w-full flex-wrap justify-start gap-2 border-b p-0 max-md:gap-1"
+					variant="line"
+				>
+					<TabsTrigger className={sectionTab} value="requests">
+						Solicitudes
+					</TabsTrigger>
+					<TabsTrigger className={sectionTab} value="legacy">
+						SISLAB anterior
+					</TabsTrigger>
+				</TabsList>
+				<TabsContent className="flex flex-col gap-6" value={tab}>
+					{data.tab !== tab ? (
+						<p aria-live="polite" className="text-muted-foreground">
+							Cargando solicitudes…
+						</p>
+					) : data.tab === "legacy" ? (
+						<LegacyReportSection
+							onPageChange={(page) =>
+								navigate({
+									search: (current) => ({
+										...current,
+										page: page > 1 ? page : undefined,
+									}),
+								})
+							}
+							onPeriodsChange={(periods) =>
+								navigate({
+									search: {
+										tab: "legacy",
+										...(periods.length > 0 && { periods }),
+									},
+								})
+							}
+							page={search.page ?? 1}
+							report={data.legacy}
+						/>
+					) : (
+						<RequestReport data={data} />
+					)}
+				</TabsContent>
+			</Tabs>
+		</Page>
+	);
+}
+
+function RequestReport({ data }: { data: RequestReportData }) {
+	const { periodOptions, selected, report } = data;
 	const search = Route.useSearch();
 	const navigate = Route.useNavigate();
 	const [detail, setDetail] = useState<RequestListRow | null>(null);
@@ -250,15 +350,8 @@ function ReportsPage() {
 	}
 
 	return (
-		<Page size="compact">
-			<PageHeader
-				description={
-					hasSelection
-						? `Solicitudes de preparación por período académico: ${selected.join(", ")}.`
-						: "Solicitudes de preparación por período académico."
-				}
-				title="Reportes"
-			>
+		<>
+			<div className="flex flex-wrap items-center gap-3">
 				<Button
 					aria-busy={archive !== null}
 					aria-describedby={
@@ -308,7 +401,7 @@ function ReportsPage() {
 					)}
 					{exporting ? "Generando Excel…" : "Descargar Excel (XLSX)"}
 				</Button>
-			</PageHeader>
+			</div>
 
 			{hasSelection && ticketPlan.entries.length === 0 && (
 				<p className="text-sm text-muted-foreground" id="ticket-archive-note">
@@ -504,7 +597,7 @@ function ReportsPage() {
 					)}
 				</DialogContent>
 			</Dialog>
-		</Page>
+		</>
 	);
 }
 

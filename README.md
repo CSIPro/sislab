@@ -47,6 +47,25 @@ The adapter in `src/lib/legacy-seed.ts` seeds legacy quantities as per team. A
 reagent or equipment item without a legacy quantity has no amount, and a waste
 entry keeps only the fields the legacy record had.
 
+## Legacy request history
+
+The "SISLAB anterior" section of Reportes shows the requests made in the
+previous SISLAB. They live in the `legacy_requests` table. To fill it, export
+the MongoDB data and import the file. In Git Bash or another POSIX shell:
+
+```bash
+ssh unison-isi 'mongosh --quiet --norc sislab --eval "$(cat)"' < scripts/export-legacy-requests.js > legacy-requests.json
+pnpm db:import-legacy legacy-requests.json
+```
+
+The export only reads. The import writes to the database in `DATABASE_URL`, so
+apply the migrations there first. You can run both again: known requests are
+updated, new ones are added and none are deleted. The import leaves out requests
+from the test accounts listed in `src/lib/legacy-requests.ts`. The file holds professors'
+names, so git ignores it.
+
+## Integration tests
+
 To verify authentication against PostgreSQL, create a dedicated empty test
 database, apply migrations to it, set `DATABASE_URL_TEST` to its connection
 string, and run `pnpm test:integration`. The integration test provisions and
